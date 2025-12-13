@@ -4,6 +4,7 @@ import 'package:wimpillay_main/models/ticket_model.dart';
 import 'package:wimpillay_main/services/ticket_service.dart';
 import 'package:wimpillay_main/screens/passenger/ticket_screen.dart';
 import 'package:wimpillay_main/screens/auth/auth_service.dart';
+import 'package:wimpillay_main/services/mercado_pago_service.dart';
 
 class PassengerHome extends StatefulWidget {
   const PassengerHome({super.key});
@@ -16,9 +17,11 @@ class _PassengerHomeState extends State<PassengerHome> {
   int adult = 0;
   int university = 0;
   int school = 0;
+
   final double adultPrice = 1.0;
   final double universityPrice = 0.5;
   final double schoolPrice = 0.5;
+
   bool _isProcessing = false;
 
   double get total =>
@@ -28,13 +31,15 @@ class _PassengerHomeState extends State<PassengerHome> {
   final user = FirebaseAuth.instance.currentUser;
   final AuthService _authService = AuthService();
 
-  Future<void> _confirmAndCreateTicket() async {
+  // ✅ FUNCIÓN DE PAGO CORREGIDA
+  Future<void> _pagarConMercadoPago() async {
     if (total <= 0) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Debe seleccionar al menos un pasajero')),
       );
       return;
     }
+
     if (user == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Error: No se encontró usuario')),
@@ -43,7 +48,12 @@ class _PassengerHomeState extends State<PassengerHome> {
     }
 
     setState(() => _isProcessing = true);
+
     try {
+      // ✅ 1️⃣ ENVIAR SOLO EL MONTO (CORRECTO)
+      await MercadoPagoService.crearPagoMercadoPago(total);
+
+      // ✅ 2️⃣ CREAR TICKET DESPUÉS DEL PAGO
       final ticket = await _ticketService.createTicket(
         userId: user!.uid,
         adultCount: adult,
@@ -53,23 +63,27 @@ class _PassengerHomeState extends State<PassengerHome> {
       );
 
       if (!mounted) return;
+
+      // ✅ 3️⃣ REDIRIGIR AL TICKET
       Navigator.push(
         context,
         MaterialPageRoute(
           builder: (_) => TicketScreen(ticket: ticket),
         ),
       );
+
+      // ✅ LIMPIAR CONTADORES
       setState(() {
-        adult = 0; // Reiniciar a 1 adulto por defecto (opcional)
+        adult = 0;
         university = 0;
         school = 0;
       });
     } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text('Error creando ticket: $e')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Error en el pago: $e')),
+      );
     } finally {
-      if (mounted) setState(() => _isProcessing = false);
+      setState(() => _isProcessing = false);
     }
   }
 
@@ -85,112 +99,59 @@ class _PassengerHomeState extends State<PassengerHome> {
       backgroundColor: theme.scaffoldBackgroundColor,
       appBar: AppBar(
         title: const Text('Comprar Ticket'),
-        backgroundColor: theme.appBarTheme.backgroundColor,
-        elevation: 0,
-        centerTitle: true,
         actions: [
-          // --- NUEVO BOTÓN: MIS TICKETS ---
           IconButton(
-            icon: const Icon(Icons.confirmation_number), // Ícono de ticket
-            tooltip: 'Mis Tickets',
+            icon: const Icon(Icons.confirmation_number),
             onPressed: () {
-              // Navegamos a la ruta que crearemos en el siguiente paso
               Navigator.pushNamed(context, '/passenger-tickets');
             },
           ),
-          // --- FIN NUEVO BOTÓN ---
-          
           IconButton(
             icon: const Icon(Icons.logout),
-            tooltip: 'Cerrar sesión',
             onPressed: _signOut,
-          )
+          ),
         ],
       ),
       body: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              'Bienvenido, ${user?.displayName ?? 'Pasajero'}',
-              style: theme.textTheme.headlineSmall
-                  ?.copyWith(color: theme.textTheme.bodyLarge?.color),
+            _buildCounter(
+              'Adultos',
+              adultPrice,
+              adult,
+              () => setState(() => adult++),
+              () => setState(() => adult > 0 ? adult-- : adult),
             ),
-            const SizedBox(height: 12),
-            Text(
-              'Selecciona la cantidad de pasajeros:',
-              style: theme.textTheme.titleMedium
-                  ?.copyWith(color: theme.textTheme.bodySmall?.color),
+            _buildCounter(
+              'Universitarios',
+              universityPrice,
+              university,
+              () => setState(() => university++),
+              () => setState(() => university > 0 ? university-- : university),
             ),
-            const SizedBox(height: 12),
-            _buildCounterDark(
-              label: 'Adultos',
-              price: adultPrice,
-              value: adult,
-              onAdd: () => setState(() => adult++),
-              onRemove: () {
-                if (adult > 0 || (university + school) > 0) {
-                  if (adult > 0) setState(() => adult--);
-                }
-              },
-            ),
-            _buildCounterDark(
-              label: 'Universitarios',
-              price: universityPrice,
-              value: university,
-              onAdd: () => setState(() => university++),
-              onRemove: () {
-                if (university > 0) setState(() => university--);
-              },
-            ),
-            _buildCounterDark(
-              label: 'Escolares',
-              price: schoolPrice,
-              value: school,
-              onAdd: () => setState(() => school++),
-              onRemove: () {
-                if (school > 0) setState(() => school--);
-              },
+            _buildCounter(
+              'Escolares',
+              schoolPrice,
+              school,
+              () => setState(() => school++),
+              () => setState(() => school > 0 ? school-- : school),
             ),
             const SizedBox(height: 20),
-            Container(
-              padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 24),
-              decoration: BoxDecoration(
-                color: theme.cardColor,
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(
-                    'Total a pagar:',
-                    style: theme.textTheme.titleLarge
-                        ?.copyWith(color: theme.textTheme.bodyLarge?.color),
-                  ),
-                  Text(
-                    'S/. ${total.toStringAsFixed(2)}',
-                    style: TextStyle(
-                      fontSize: 22,
-                      fontWeight: FontWeight.bold,
-                      color: theme.primaryColor,
-                    ),
-                  ),
-                ],
-              ),
+            Text(
+              'Total: S/. ${total.toStringAsFixed(2)}',
+              style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
             ),
             const Spacer(),
             _isProcessing
-                ? const Center(child: CircularProgressIndicator())
+                ? const CircularProgressIndicator()
                 : SizedBox(
                     width: double.infinity,
-                    child: ElevatedButton.icon(
-                      icon: const Icon(Icons.check_circle_outline, size: 26),
-                      onPressed: _confirmAndCreateTicket,
-                      style: theme.elevatedButtonTheme.style,
-                      label: const Text(
-                        'CONFIRMAR PAGO',
-                        style: TextStyle(fontSize: 18, color: Colors.white),
+                    child: ElevatedButton(
+                      onPressed: _pagarConMercadoPago,
+                      child: const Text(
+                        'PAGAR',
+                        style: TextStyle(fontSize: 18),
                       ),
                     ),
                   ),
@@ -200,58 +161,22 @@ class _PassengerHomeState extends State<PassengerHome> {
     );
   }
 
-  Widget _buildCounterDark({
-    required String label,
-    required double price,
-    required int value,
-    required VoidCallback onAdd,
-    required VoidCallback onRemove,
-  }) {
-    final theme = Theme.of(context);
+  Widget _buildCounter(
+    String label,
+    double price,
+    int value,
+    VoidCallback onAdd,
+    VoidCallback onRemove,
+  ) {
     return Card(
-      color: theme.cardColor,
-      elevation: 0,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      margin: const EdgeInsets.symmetric(vertical: 10),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      child: ListTile(
+        title: Text('$label - S/. $price'),
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
           children: [
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(label,
-                    style: TextStyle(
-                        fontSize: 17,
-                        fontWeight: FontWeight.bold,
-                        color: theme.textTheme.bodyLarge?.color)),
-                Text('S/. ${price.toStringAsFixed(2)}',
-                    style: TextStyle(
-                        color: theme.textTheme.bodySmall?.color, fontSize: 14)),
-              ],
-            ),
-            Row(
-              children: [
-                IconButton(
-                  icon: const Icon(Icons.remove_circle_outline,
-                      color: Colors.red, size: 28),
-                  onPressed: onRemove,
-                ),
-                Text(
-                  '$value',
-                  style: TextStyle(
-                      fontSize: 20,
-                      fontWeight: FontWeight.bold,
-                      color: theme.textTheme.bodyLarge?.color),
-                ),
-                IconButton(
-                  icon: const Icon(Icons.add_circle_outline,
-                      color: Colors.green, size: 28),
-                  onPressed: onAdd,
-                ),
-              ],
-            ),
+            IconButton(icon: const Icon(Icons.remove), onPressed: onRemove),
+            Text('$value'),
+            IconButton(icon: const Icon(Icons.add), onPressed: onAdd),
           ],
         ),
       ),

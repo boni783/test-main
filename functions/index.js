@@ -1,42 +1,47 @@
 const functions = require("firebase-functions");
-const admin = require("firebase-admin");
-const fetch = require("node-fetch");
+const { MercadoPagoConfig, Preference } = require("mercadopago");
 
-admin.initializeApp();
+// ✅ TOKEN DESDE SECRET
+const client = new MercadoPagoConfig({
+  accessToken: process.env.MP_TOKEN,
+});
 
-exports.createYapePayment = functions.https.onCall(async (data, context) => {
-  const { amount, orderId } = data;
+// ✅ FUNCIÓN DE PRUEBA
+exports.test = functions.https.onRequest((req, res) => {
+  res.send("Firebase Functions funcionando correctamente ✅");
+});
 
-  if (!amount || amount <= 0) {
-    throw new functions.https.HttpsError(
-      "invalid-argument",
-      "Monto inválido"
-    );
-  }
+exports.crearPago = functions.https.onRequest(async (req, res) => {
+  try {
+    const { titulo, precio } = req.body;
 
-  const response = await fetch(
-    "https://api.mercadopago.com/v1/payments",
-    {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${functions.config().mp.token}`,
-        "Content-Type": "application/json",
+    const preference = new Preference(client);
+
+    const result = await preference.create({
+      body: {
+        items: [
+          {
+            title: titulo,
+            quantity: 1,
+            currency_id: "PEN",
+            unit_price: Number(precio),
+          },
+        ],
       },
-      body: JSON.stringify({
-        transaction_amount: amount,
-        description: "Pago Wimpillay (Sandbox)",
-        payment_method_id: "yape",
-        payer: {
-          email: "test_user@test.com",
-        },
-        metadata: {
-          order_id: orderId || "SIN-ORDEN",
-        },
-      }),
-    }
-  );
+    });
 
-  const result = await response.json();
+    // ✅ SIEMPRE RESPONDER JSON
+    return res.status(200).json({
+      id: result.id,
+      init_point: result.init_point,
+    });
 
-  return result;
+  } catch (error) {
+    console.error("ERROR MERCADO PAGO:", error);
+
+    // ✅ TAMBIÉN JSON EN EL ERROR
+    return res.status(500).json({
+      error: "Error creando el pago",
+    });
+  }
 });

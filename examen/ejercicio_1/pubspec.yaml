@@ -1,0 +1,37 @@
+name: ejercicio_1
+description: "A new Flutter project."
+
+# Evita que el paquete se publique accidentalmente en pub.dev
+publish_to: 'none'
+
+# Versión de la aplicación
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.9.2
+
+# Dependencias necesarias para que la app funcione
+dependencies:
+  flutter:
+    sdk: flutter
+
+  # Íconos estilo iOS
+  cupertino_icons: ^1.0.8
+
+# Dependencias SOLO para desarrollo y pruebas
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+
+  # 👉 NECESARIO para pruebas de integración (Ejercicio 2)
+  integration_test:
+    sdk: flutter
+
+  # Reglas de buenas prácticas de código
+  flutter_lints: ^5.0.0
+
+# Configuración específica de Flutter
+flutter:
+
+  # Habilita los íconos de Material Design
+  uses-material-design: true
